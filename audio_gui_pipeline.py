@@ -14,6 +14,7 @@ import matplotlib
 # Increase matplotlib font size for better readability
 matplotlib.rcParams.update({'font.size': 12})
 
+# --- START ALGORITHM 1: AUDIO INPUT HANDLING ---
 class AudioGenerator:
     @staticmethod
     def apply_random_events(clean_signal, fs, noise_level=0.1, num_events=5, event_duration=0.5):
@@ -44,7 +45,9 @@ class AudioGenerator:
         clean_signal = np.sin(2 * np.pi * f_tone * t)
         final_signal = AudioGenerator.apply_random_events(clean_signal, fs, noise_level, num_events, event_duration)
         return clean_signal, final_signal, fs
+# --- END ALGORITHM 1: AUDIO INPUT HANDLING ---
 
+# --- START ALGORITHM 4.1: ENTROPY ENCODING (HUFFMAN TREE NODE) ---
 class HuffmanNode:
     def __init__(self, char, freq):
         self.char = char
@@ -54,6 +57,7 @@ class HuffmanNode:
 
     def __lt__(self, other):
         return self.freq < other.freq
+# --- END ALGORITHM 4.1: ENTROPY ENCODING (HUFFMAN TREE NODE) ---
 
 class MP3Encoder:
     def __init__(self, bit_depth=8):
@@ -64,11 +68,14 @@ class MP3Encoder:
         self.max_val = 0
         self.min_val = 0
 
+    # --- START ALGORITHM 2: TRANSFORM TO FREQUENCY DOMAIN (STFT) ---
     def transform(self, audio, fs):
         # Apply STFT
         f, t, Zxx = signal.stft(audio, fs, nperseg=1024)
         return f, t, Zxx
+    # --- END ALGORITHM 2: TRANSFORM TO FREQUENCY DOMAIN (STFT) ---
 
+    # --- START ALGORITHM 3: QUANTIZATION & BIT ALLOCATION ---
     def quantize(self, Zxx):
         real_part = np.real(Zxx)
         imag_part = np.imag(Zxx)
@@ -86,7 +93,9 @@ class MP3Encoder:
         imag_quant = np.round(imag_norm * (self.quantization_levels - 1)).astype(np.int32)
         
         return real_quant, imag_quant
+    # --- END ALGORITHM 3: QUANTIZATION & BIT ALLOCATION ---
 
+    # --- START ALGORITHM 4.2: ENTROPY ENCODING (HUFFMAN) ---
     def encode(self, real_quant, imag_quant):
         flat_data = np.concatenate([real_quant.flatten(), imag_quant.flatten()])
         frequencies = Counter(flat_data)
@@ -115,6 +124,7 @@ class MP3Encoder:
                 
         build_codes(self.huffman_tree)
         return flat_data, real_quant.shape
+    # --- END ALGORITHM 4.2: ENTROPY ENCODING (HUFFMAN) ---
 
 class MP3Decoder:
     def __init__(self, encoder):
@@ -137,10 +147,13 @@ class MP3Decoder:
         Zxx = real_part + 1j * imag_part
         return Zxx
 
+    # --- START ALGORITHM 5.1: RECONSTRUCTION (INVERSE TRANSFORM) ---
     def inverse_transform(self, Zxx, fs):
         t, audio = signal.istft(Zxx, fs, nperseg=1024)
         return t, audio
+    # --- END ALGORITHM 5.1: RECONSTRUCTION (INVERSE TRANSFORM) ---
 
+# --- START ALGORITHM 5.2: TESTING & EVALUATION (SNR) ---
 class Evaluator:
     @staticmethod
     def calculate_snr(original, reconstructed):
@@ -157,6 +170,7 @@ class Evaluator:
             
         snr = 10 * np.log10(signal_power / noise_power)
         return snr
+# --- END ALGORITHM 5.2: TESTING & EVALUATION (SNR) ---
 
 class AudioGUI(ctk.CTk):
     def __init__(self):
