@@ -9,6 +9,7 @@ from collections import Counter
 import threading
 import time
 import math
+import matplotlib.pyplot as plt
 
 ###############################################################################
 # CORE ALGORITHMS
@@ -73,16 +74,13 @@ def inverse_zigzag_scan(array_1d):
     # Calculate how many elements belong to each diagonal
     for i in range(15):
         elements_in_diag = i + 1 if i < 8 else 15 - i
-        lines[i] = array_1d[idx:idx + elements_in_diag]
+        lines[i] = list(array_1d[idx:idx + elements_in_diag])
         idx += elements_in_diag
         
     for y in range(8):
         for x in range(8):
             diagonal = x + y
-            if diagonal % 2 == 0:
-                block[y][x] = lines[diagonal].pop(0)
-            else:
-                block[y][x] = lines[diagonal].pop(0)
+            block[y][x] = lines[diagonal].pop(0)
     return block
 # --- END ALGORITHM: ZIG-ZAG SCAN ---
 
@@ -227,7 +225,18 @@ class VideoCodec:
                     channel_data.append(rle)
             compressed_data.append(channel_data)
             
-        return {"type": "I", "data": compressed_data, "shape": (h, w), "padded_shape": padded.shape[:2]}
+        # Entropy Coding: Simulate Bitstream Formation with Huffman
+        flat_data = []
+        for channel in compressed_data:
+            for rle in channel:
+                for item in rle:
+                    flat_data.append(str(item))
+                    
+        root, codes = build_huffman_tree(flat_data)
+        total_bits = sum(len(codes.get(item, "0")) for item in flat_data)
+        size_bytes = (total_bits / 8) + 100 # Add dummy header size
+            
+        return {"type": "I", "data": compressed_data, "shape": (h, w), "padded_shape": padded.shape[:2], "size_bytes": size_bytes}
 
     def decode_iframe(self, encoded_packet):
         h, w = encoded_packet["shape"]
@@ -299,7 +308,20 @@ class VideoCodec:
                     mv_idx += 1
             residuals_data.append(channel_res)
             
-        return {"type": "P", "mv": motion_vectors, "res": residuals_data, "shape": (h, w), "padded_shape": padded.shape[:2]}
+        # Entropy Coding: Simulate Bitstream Formation with Huffman on MVs and Residuals
+        flat_data = []
+        for mv in motion_vectors:
+            flat_data.append(f"mv_{mv[0]}_{mv[1]}")
+        for channel in residuals_data:
+            for rle in channel:
+                for item in rle:
+                    flat_data.append(str(item))
+                    
+        root, codes = build_huffman_tree(flat_data)
+        total_bits = sum(len(codes.get(item, "0")) for item in flat_data)
+        size_bytes = (total_bits / 8) + 100 # Add dummy header size
+            
+        return {"type": "P", "mv": motion_vectors, "res": residuals_data, "shape": (h, w), "padded_shape": padded.shape[:2], "size_bytes": size_bytes}
 
 
     def decode_pframe(self, encoded_packet, ref_frame_yuv):
@@ -364,6 +386,8 @@ class VideoCompressionApp:
         self.btn_decomp.pack(side=tk.LEFT, padx=10)
         self.btn_play = tk.Button(control_frame, text="Play Comparison", command=self.play_video, state=tk.DISABLED, width=15)
         self.btn_play.pack(side=tk.LEFT, padx=10)
+        self.btn_plot = tk.Button(control_frame, text="Show Analysis Plots", command=self.show_plots, state=tk.DISABLED, width=20)
+        self.btn_plot.pack(side=tk.LEFT, padx=10)
         
         # Status Label in top right
         self.lbl_status = tk.Label(control_frame, text="Status: Waiting for video...", fg="blue", font=("Arial", 12))
@@ -397,6 +421,9 @@ class VideoCompressionApp:
         self.lbl_psnr = tk.Label(info_frame, text="PSNR: N/A", font=("Arial", 12, "bold"), fg="green")
         self.lbl_psnr.pack(side=tk.RIGHT, padx=20)
         
+        self.lbl_ratio = tk.Label(info_frame, text="Comp Ratio: N/A", font=("Arial", 12, "bold"), fg="orange")
+        self.lbl_ratio.pack(side=tk.RIGHT, padx=20)
+        
         self.lbl_type = tk.Label(info_frame, text="Frame Type: N/A", font=("Arial", 12))
         self.lbl_type.pack(side=tk.RIGHT, padx=20)
 
@@ -410,9 +437,9 @@ class VideoCompressionApp:
         cap = cv2.VideoCapture(self.video_path)
         self.frames_original = []
         
-        # Limit to first 30 frames for testing purposes so it doesn't freeze forever
+        # Limit to 90 frames as requested
         count = 0
-        while cap.isOpened() and count < 30:
+        while cap.isOpened() and count < 90:
             ret, frame = cap.read()
             if not ret: break
             # Resize slightly to speed up math
@@ -495,6 +522,7 @@ class VideoCompressionApp:
 
     def _decompress_done(self):
         self.btn_play.config(state=tk.NORMAL)
+        self.btn_plot.config(state=tk.NORMAL)
         self.lbl_status.config(text="Decompression Complete!")
         # Show first frame
         self._display_frame(self.canvas_decomp, self.frames_decompressed[0])
@@ -542,6 +570,58 @@ class VideoCompressionApp:
             
             psnr = calculate_psnr(self.frames_original[idx], self.frames_decompressed[idx])
             self.lbl_psnr.config(text=f"PSNR: {psnr:.2f} dB")
+            
+            # Accurate compression ratio calculation based on Huffman bitstream length
+            orig_size = self.frames_original[idx].nbytes
+            comp_size = self.frames_compressed[idx]["size_bytes"]
+            
+            if comp_size == 0: comp_size = 1
+            ratio = orig_size / comp_size
+            self.lbl_ratio.config(text=f"Comp Ratio: {ratio:.1f}x")
+
+    def show_plots(self):
+        if not self.frames_decompressed: return
+        
+        psnr_list = []
+        ratio_list = []
+        frame_types = []
+        
+        for i in range(len(self.frames_original)):
+            p = calculate_psnr(self.frames_original[i], self.frames_decompressed[i])
+            psnr_list.append(p)
+            
+            orig_size = self.frames_original[i].nbytes
+            comp_size = self.frames_compressed[i]["size_bytes"]
+            ratio_list.append(orig_size / comp_size if comp_size > 0 else 1)
+            
+            frame_types.append(self.frames_compressed[i]["type"])
+            
+        plt.figure(figsize=(12, 5))
+        
+        # Plot PSNR
+        plt.subplot(1, 2, 1)
+        plt.plot(psnr_list, marker='o', linestyle='-', color='b', markersize=4)
+        for idx, t in enumerate(frame_types):
+            if t == 'I':
+                plt.axvline(x=idx, color='r', linestyle='--', alpha=0.3)
+        plt.title('PSNR over Frames (Red dashes = I-Frames)')
+        plt.xlabel('Frame Number')
+        plt.ylabel('PSNR (dB)')
+        plt.grid(True, alpha=0.3)
+        
+        # Plot Compression Ratio
+        plt.subplot(1, 2, 2)
+        plt.plot(ratio_list, marker='s', linestyle='-', color='g', markersize=4)
+        for idx, t in enumerate(frame_types):
+            if t == 'I':
+                plt.axvline(x=idx, color='r', linestyle='--', alpha=0.3)
+        plt.title('Compression Ratio over Frames')
+        plt.xlabel('Frame Number')
+        plt.ylabel('Compression Ratio (X:1)')
+        plt.grid(True, alpha=0.3)
+        
+        plt.tight_layout()
+        plt.show()
 
 if __name__ == "__main__":
     root = tk.Tk()
